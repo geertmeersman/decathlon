@@ -1,7 +1,7 @@
-<img src="https://github.com/geertmeersman/decathlon/raw/main/custom_components/decathlon/brand/icon.png"
+<img src="https://github.com/geertmeersman/decathlon/raw/main/custom_components/decathlon/brand/logo.png"
      alt="Decathlon"
      align="right"
-     width="120" />
+     width="220" />
 
 # Decathlon for Home Assistant
 
