@@ -1,0 +1,55 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Dit account is al geconfigureerd.",
+      "reauth_successful": "Herverificatie geslaagd."
+    },
+    "error": {
+      "cannot_connect": "Kan geen verbinding maken met de Decathlon API.",
+      "cloudflare_blocked": "De aanvraag werd geblokkeerd door Cloudflare.",
+      "invalid_auth": "Ongeldige inloggegevens."
+    },
+    "step": {
+      "reauth_confirm": {
+        "data": {
+          "password": "Wachtwoord"
+        },
+        "description": "Je sessie voor {username} is verlopen. Voer opnieuw je wachtwoord in.",
+        "title": "Decathlon herverificatie"
+      },
+      "user": {
+        "data": {
+          "language": "Taal",
+          "password": "Wachtwoord",
+          "username": "E-mailadres"
+        },
+        "description": "Meld je aan met je Decathlon-account (decathlon.be).",
+        "title": "Decathlon"
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "refresh": {
+        "name": "Vernieuwen"
+      }
+    },
+    "sensor": {
+      "loyalty_voucher_balance": {
+        "name": "Loyalty vouchers saldo"
+      },
+      "loyalty_vouchers": {
+        "name": "Loyalty vouchers"
+      },
+      "profile": {
+        "name": "Profiel"
+      },
+      "voucher_balance": {
+        "name": "Vouchers saldo"
+      },
+      "vouchers": {
+        "name": "Vouchers"
+      }
+    }
+  }
+}

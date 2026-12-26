@@ -1,0 +1,55 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This account is already configured.",
+      "reauth_successful": "Re-authentication was successful."
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to the Decathlon API.",
+      "cloudflare_blocked": "The request was blocked by Cloudflare.",
+      "invalid_auth": "Invalid credentials."
+    },
+    "step": {
+      "reauth_confirm": {
+        "data": {
+          "password": "Password"
+        },
+        "description": "Your session for {username} has expired. Please enter your password again.",
+        "title": "Decathlon re-authentication"
+      },
+      "user": {
+        "data": {
+          "language": "Language",
+          "password": "Password",
+          "username": "Email address"
+        },
+        "description": "Sign in with your Decathlon account (decathlon.be).",
+        "title": "Decathlon"
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "refresh": {
+        "name": "Refresh"
+      }
+    },
+    "sensor": {
+      "loyalty_voucher_balance": {
+        "name": "Loyalty voucher balance"
+      },
+      "loyalty_vouchers": {
+        "name": "Loyalty vouchers"
+      },
+      "profile": {
+        "name": "Profile"
+      },
+      "voucher_balance": {
+        "name": "Voucher balance"
+      },
+      "vouchers": {
+        "name": "Vouchers"
+      }
+    }
+  }
+}
