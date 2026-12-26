@@ -19,11 +19,7 @@ from .const import (
     OAUTH_CLIENT_ID,
     OAUTH_GLOBAL_BASE_URL,
 )
-from .exceptions import (
-    DecathlonApiError,
-    DecathlonAuthError,
-    DecathlonCloudflareError,
-)
+from .exceptions import DecathlonApiError, DecathlonAuthError, DecathlonCloudflareError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -41,6 +37,34 @@ BROWSER_HEADERS = {
 _REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30)
 
 
+def _safe_error_detail(body: str, content_type: str) -> str:
+    """Return a concise, non-sensitive summary of an HTTP error response."""
+    if not body:
+        return "<empty>"
+    if "json" in (content_type or "").lower() or body.lstrip().startswith("{"):
+        try:
+            data = json.loads(body)
+        except json.JSONDecodeError:
+            data = None
+        if isinstance(data, dict):
+            safe_keys = (
+                "error",
+                "error_description",
+                "code",
+                "message",
+                "status",
+                "type",
+                "reason",
+            )
+            picked = {k: data[k] for k in safe_keys if k in data}
+            if picked:
+                return json.dumps(picked)
+            return f"json_keys={sorted(data.keys())}"
+    if "html" in (content_type or "").lower() or "<html" in body[:500].lower():
+        return f"html_len={len(body)}"
+    return body[:200].replace("\n", " ")
+
+
 def _is_cloudflare_challenge(status: int, headers, body: str) -> bool:
     """Return True if the response appears to be a Cloudflare challenge."""
     if headers.get("cf-mitigated", "").lower() == "challenge":
@@ -49,6 +73,7 @@ def _is_cloudflare_challenge(status: int, headers, body: str) -> bool:
         snippet = body[:4000].lower()
         return (
             "just a moment..." in snippet
+            or "attention required" in snippet
             or "_cf_chl_opt" in snippet
             or "cf-turnstile" in snippet
             or "challenge-platform" in snippet
@@ -116,8 +141,7 @@ class DecathlonClient:
         """Return True if a web session cookie is present."""
         web = self._cookies["web"]
         return bool(
-            web.get("__Host-wnf.session")
-            or web.get("wnf.has-auth-session") == "true"
+            web.get("__Host-wnf.session") or web.get("wnf.has-auth-session") == "true"
         )
 
     def _bucket_for_url(self, url: str) -> str:
@@ -278,20 +302,39 @@ class DecathlonClient:
             self._check_cloudflare(resp, body, str(resp.url))
 
         # Step 4: Email lookup
-        lookup_url = f"{LOGIN_BASE_URL}/connect/lookup?client_id={urllib.parse.quote(client_id)}"
+        lookup_url = (
+            f"{LOGIN_BASE_URL}/connect/lookup?client_id={urllib.parse.quote(client_id)}"
+        )
+        lookup_headers = {
+            **self._login_api_headers(
+                correlation_id, login_referer, "application/json"
+            ),
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin",
+        }
+        _LOGGER.debug(
+            "Step 4 lookup: net cookie names=%s",
+            sorted(self._cookies["net"].keys()),
+        )
         async with http.post(
             lookup_url,
             json={"email": self.username},
-            headers=self._login_api_headers(
-                correlation_id, login_referer, "application/json"
-            ),
+            headers=lookup_headers,
         ) as resp:
             self._extract_cookies(lookup_url, resp)
             body = await resp.text()
             self._check_cloudflare(resp, body, lookup_url)
             if resp.status >= 400:
-                raise DecathlonAuthError(f"Email lookup failed (HTTP {resp.status})")
-            _LOGGER.debug("Email lookup completed (HTTP %s)", resp.status)
+                detail = _safe_error_detail(body, resp.headers.get("content-type", ""))
+                raise DecathlonAuthError(
+                    f"Email lookup failed (HTTP {resp.status}): {detail}"
+                )
+            _LOGGER.debug(
+                "Email lookup completed (HTTP %s, net cookies=%s)",
+                resp.status,
+                sorted(self._cookies["net"].keys()),
+            )
 
         # Step 5: Password login
         connect_login_url = (
@@ -303,30 +346,38 @@ class DecathlonClient:
                 "login_type": "email",
             }
         )
-        async with http.post(
-            connect_login_url,
-            data=form_data,
-            headers=self._login_api_headers(
+        login_headers = {
+            **self._login_api_headers(
                 correlation_id,
                 login_referer,
                 "application/x-www-form-urlencoded",
             ),
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin",
+        }
+        async with http.post(
+            connect_login_url,
+            data=form_data,
+            headers=login_headers,
         ) as resp:
             self._extract_cookies(connect_login_url, resp)
             body = await resp.text()
             self._check_cloudflare(resp, body, connect_login_url)
             if resp.status in (401, 403):
-                raise DecathlonAuthError("Invalid credentials")
+                detail = _safe_error_detail(body, resp.headers.get("content-type", ""))
+                raise DecathlonAuthError(
+                    f"Login rejected (HTTP {resp.status}, cf_mitigated={resp.headers.get('cf-mitigated')}, ct={resp.headers.get('content-type')}): {detail}"
+                )
             if resp.status >= 400:
-                raise DecathlonAuthError(f"Login failed (HTTP {resp.status})")
+                detail = _safe_error_detail(body, resp.headers.get("content-type", ""))
+                raise DecathlonAuthError(f"Login failed (HTTP {resp.status}): {detail}")
             try:
                 parsed_body = json.loads(body) if body.strip() else {}
             except json.JSONDecodeError:
                 parsed_body = {}
             if isinstance(parsed_body, dict) and parsed_body.get("error"):
-                raise DecathlonAuthError(
-                    f"Login error: {parsed_body.get('error')}"
-                )
+                raise DecathlonAuthError(f"Login error: {parsed_body.get('error')}")
             _LOGGER.debug("Password login step completed (HTTP %s)", resp.status)
 
         # Step 6: Complete OAuth continuation (handles login.decathlon.net /connect/redirect hop)
@@ -413,9 +464,10 @@ class DecathlonClient:
                 location = resp.headers.get("Location", "")
                 if resp.status in (301, 302, 303, 307, 308) and location:
                     next_url = self._resolve_location(current_url, location)
-                    if urllib.parse.urlparse(next_url).hostname != urllib.parse.urlparse(
-                        BASE_URL
-                    ).hostname:
+                    if (
+                        urllib.parse.urlparse(next_url).hostname
+                        != urllib.parse.urlparse(BASE_URL).hostname
+                    ):
                         break
                     current_url = next_url
                     continue
@@ -461,9 +513,7 @@ class DecathlonClient:
                         return await self._fetch_json(
                             url, extra_headers=extra_headers, allow_relogin=False
                         )
-                    raise DecathlonAuthError(
-                        f"Session expired (HTTP {resp.status})"
-                    )
+                    raise DecathlonAuthError(f"Session expired (HTTP {resp.status})")
 
                 if resp.status != 200:
                     raise DecathlonApiError(f"HTTP {resp.status} for {url}")
