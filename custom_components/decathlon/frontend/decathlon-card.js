@@ -172,9 +172,15 @@ class DecathlonCard extends HTMLElement {
         }
         .header {
           display: flex;
-          justify-content: space-between;
           align-items: center;
+          gap: 12px;
           margin-bottom: 12px;
+        }
+        .logo {
+          width: 40px;
+          height: 40px;
+          border-radius: 8px;
+          flex-shrink: 0;
         }
         .brand {
           font-size: 1.15em;
@@ -279,6 +285,7 @@ class DecathlonCard extends HTMLElement {
       </style>
       <ha-card>
         <div class="header">
+          <img class="logo" src="/decathlon/decathlon-icon.png" alt="Decathlon" />
           <div>
             <div class="brand">${_esc(_t(this._hass, 'title'))}${fullName ? ` · ${_esc(fullName)}` : ''}</div>
             ${cardNumber ? `<div class="sub">${_esc(_t(this._hass, 'card'))}: ${_esc(cardNumber)}</div>` : ''}
