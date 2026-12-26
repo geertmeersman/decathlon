@@ -17,7 +17,12 @@ from .const import (
     DOMAIN,
     SUPPORTED_LANGUAGES,
 )
-from .exceptions import DecathlonAuthError, DecathlonCloudflareError
+from .exceptions import (
+    DecathlonAuthError,
+    DecathlonChallengeError,
+    DecathlonCloudflareError,
+    DecathlonPasswordResetError,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,6 +65,12 @@ class DecathlonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_COOKIES: cookies,
                     },
                 )
+            except DecathlonPasswordResetError as err:
+                _LOGGER.error("Decathlon password reset required: %s", err)
+                errors["base"] = "password_reset_required"
+            except DecathlonChallengeError as err:
+                _LOGGER.error("Decathlon interactive challenge required: %s", err)
+                errors["base"] = "challenge_required"
             except DecathlonAuthError as err:
                 _LOGGER.error("Decathlon login failed: %s", err)
                 errors["base"] = "invalid_auth"
@@ -118,6 +129,12 @@ class DecathlonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 )
                 await self.hass.config_entries.async_reload(entry.entry_id)
                 return self.async_abort(reason="reauth_successful")
+            except DecathlonPasswordResetError as err:
+                _LOGGER.error("Decathlon password reset required: %s", err)
+                errors["base"] = "password_reset_required"
+            except DecathlonChallengeError as err:
+                _LOGGER.error("Decathlon interactive challenge required: %s", err)
+                errors["base"] = "challenge_required"
             except DecathlonAuthError as err:
                 _LOGGER.error("Decathlon re-auth failed: %s", err)
                 errors["base"] = "invalid_auth"

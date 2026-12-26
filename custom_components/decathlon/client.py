@@ -19,7 +19,13 @@ from .const import (
     OAUTH_CLIENT_ID,
     OAUTH_GLOBAL_BASE_URL,
 )
-from .exceptions import DecathlonApiError, DecathlonAuthError, DecathlonCloudflareError
+from .exceptions import (
+    DecathlonApiError,
+    DecathlonAuthError,
+    DecathlonChallengeError,
+    DecathlonCloudflareError,
+    DecathlonPasswordResetError,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -330,11 +336,33 @@ class DecathlonClient:
                 raise DecathlonAuthError(
                     f"Email lookup failed (HTTP {resp.status}): {detail}"
                 )
-            _LOGGER.debug(
-                "Email lookup completed (HTTP %s, net cookies=%s)",
-                resp.status,
-                sorted(self._cookies["net"].keys()),
-            )
+            try:
+                lookup_data = json.loads(body) if body.strip() else {}
+            except json.JSONDecodeError:
+                lookup_data = {}
+            if isinstance(lookup_data, dict):
+                _LOGGER.debug(
+                    "Email lookup completed (HTTP %s, force_password_reset=%s, login_verified=%s, has_challenge=%s, net cookies=%s)",
+                    resp.status,
+                    lookup_data.get("force_password_reset"),
+                    lookup_data.get("login_verified"),
+                    bool(lookup_data.get("captcha_otp_challenge")),
+                    sorted(self._cookies["net"].keys()),
+                )
+                if lookup_data.get("force_password_reset"):
+                    raise DecathlonPasswordResetError(
+                        "Decathlon requires a password reset for this account before logging in"
+                    )
+                if lookup_data.get("captcha_otp_challenge"):
+                    raise DecathlonChallengeError(
+                        "Decathlon requires an interactive captcha/OTP challenge"
+                    )
+            else:
+                _LOGGER.debug(
+                    "Email lookup completed (HTTP %s, net cookies=%s)",
+                    resp.status,
+                    sorted(self._cookies["net"].keys()),
+                )
 
         # Step 5: Password login
         connect_login_url = (

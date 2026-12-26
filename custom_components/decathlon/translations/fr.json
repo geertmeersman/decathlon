@@ -6,8 +6,10 @@
     },
     "error": {
       "cannot_connect": "Impossible de se connecter \u00e0 l'API Decathlon.",
+      "challenge_required": "Decathlon demande une v\u00e9rification captcha ou OTP interactive. Connectez-vous d'abord via votre navigateur.",
       "cloudflare_blocked": "La requ\u00eate a \u00e9t\u00e9 bloqu\u00e9e par Cloudflare.",
-      "invalid_auth": "Identifiants invalides."
+      "invalid_auth": "Identifiants invalides.",
+      "password_reset_required": "Decathlon exige d'abord une r\u00e9initialisation du mot de passe pour ce compte. Modifiez votre mot de passe sur decathlon.be et r\u00e9essayez."
     },
     "step": {
       "reauth_confirm": {

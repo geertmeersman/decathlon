@@ -6,8 +6,10 @@
     },
     "error": {
       "cannot_connect": "Cannot connect to the Decathlon API.",
+      "challenge_required": "Decathlon requires an interactive captcha or OTP verification. Sign in via your browser first.",
       "cloudflare_blocked": "The request was blocked by Cloudflare.",
-      "invalid_auth": "Invalid credentials."
+      "invalid_auth": "Invalid credentials.",
+      "password_reset_required": "Decathlon requires a password reset for this account first. Reset your password on decathlon.be and try again."
     },
     "step": {
       "reauth_confirm": {

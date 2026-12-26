@@ -6,8 +6,10 @@
     },
     "error": {
       "cannot_connect": "Kan geen verbinding maken met de Decathlon API.",
+      "challenge_required": "Decathlon vraagt een interactieve captcha- of OTP-verificatie. Meld je eerst aan via de browser.",
       "cloudflare_blocked": "De aanvraag werd geblokkeerd door Cloudflare.",
-      "invalid_auth": "Ongeldige inloggegevens."
+      "invalid_auth": "Ongeldige inloggegevens.",
+      "password_reset_required": "Decathlon vereist eerst een wachtwoordwijziging voor dit account. Wijzig je wachtwoord op decathlon.be en probeer opnieuw."
     },
     "step": {
       "reauth_confirm": {
