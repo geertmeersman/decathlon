@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.2.1](https://github.com/geertmeersman/decathlon/tree/v0.2.1) (2027-01-01)
+
+[Full Changelog](https://github.com/geertmeersman/decathlon/compare/v0.2.0...v0.2.1)
+
+**Merged pull requests:**
+
+- fix: match Lovelace card entities via translation\_key instead of entity ID string [\#2](https://github.com/geertmeersman/decathlon/pull/2) ([geertmeersman](https://github.com/geertmeersman))
+
 ## [v0.2.0](https://github.com/geertmeersman/decathlon/tree/v0.2.0) (2027-01-01)
 
 [Full Changelog](https://github.com/geertmeersman/decathlon/compare/v0.1.0...v0.2.0)
