@@ -25,6 +25,7 @@ class DecathlonEntity(CoordinatorEntity[DecathlonCoordinator]):
         )
         name = f"{profile.get('givenName', '')} {profile.get('familyName', '')}".strip()
         self._attr_unique_id = f"{DOMAIN}_{member_id}_{unique_id_suffix}"
+        self._suggested_object_id = f"decathlon_{unique_id_suffix}"
         self._attr_device_info = {
             "identifiers": {(DOMAIN, str(member_id))},
             "name": f"Decathlon ({name.title()})" if name else "Decathlon",
