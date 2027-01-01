@@ -94,20 +94,19 @@ class DecathlonClient:
         self,
         hass,
         username: str,
-        password: str,
         language: str = DEFAULT_LANGUAGE,
         cookies: dict[str, dict[str, str]] | None = None,
     ) -> None:
         """Initialize the Decathlon client."""
         self.hass = hass
         self.username = username
-        self.password = password
         self.language = language or DEFAULT_LANGUAGE
         self.locale = f"{self.language}-{COUNTRY_CODE}"
         self._http: aiohttp.ClientSession | None = None
-        self._cookies: dict[str, dict[str, str]] = {
+        self._cookies: dict[str, dict] = {
             "web": dict((cookies or {}).get("web", {})),
             "net": dict((cookies or {}).get("net", {})),
+            "membership": dict((cookies or {}).get("membership", {})),
         }
 
     async def _get_http(self) -> aiohttp.ClientSession:
@@ -129,25 +128,30 @@ class DecathlonClient:
         if self._http and not self._http.closed:
             await self._http.close()
 
-    def get_session_cookies(self) -> dict[str, dict[str, str]]:
+    def get_session_cookies(self) -> dict[str, dict]:
         """Return a copy of stored domain-scoped cookies."""
         return {
             "web": dict(self._cookies["web"]),
             "net": dict(self._cookies["net"]),
+            "membership": dict(self._cookies["membership"]),
         }
 
-    def set_session_cookies(self, cookies: dict[str, dict[str, str]]) -> None:
+    def set_session_cookies(self, cookies: dict[str, dict]) -> None:
         """Restore domain-scoped cookies from storage."""
         self._cookies = {
             "web": dict(cookies.get("web", {})),
             "net": dict(cookies.get("net", {})),
+            "membership": dict(cookies.get("membership", {})),
         }
 
     def has_web_session(self) -> bool:
         """Return True if a web session cookie is present."""
         web = self._cookies["web"]
+        def _val(entry):
+            return entry["value"] if isinstance(entry, dict) else entry
         return bool(
-            web.get("__Host-wnf.session") or web.get("wnf.has-auth-session") == "true"
+            any(e["name"] == "__Host-wnf.session" for e in web.values() if isinstance(e, dict))
+            or any(_val(e) == "true" for k, e in web.items() if (e["name"] if isinstance(e, dict) else k) == "wnf.has-auth-session")
         )
 
     def _bucket_for_url(self, url: str) -> str:
@@ -155,6 +159,8 @@ class DecathlonClient:
         host = (urllib.parse.urlparse(url).hostname or "").lower()
         if host.endswith("decathlon.net"):
             return "net"
+        if host.endswith("decathlon.com"):
+            return "membership"
         return "web"
 
     def _extract_cookies(self, url: str, response: aiohttp.ClientResponse) -> None:
@@ -167,20 +173,36 @@ class DecathlonClient:
             key, val = parts[0].split("=", 1)
             key = key.strip()
             val = val.strip()
-            attrs = {p.split("=", 1)[0].strip().lower(): p for p in parts[1:]}
+            attrs = {}
+            for p in parts[1:]:
+                k, _, v = p.partition("=")
+                attrs[k.strip().lower()] = v.strip()
+            path = attrs.get("path", "/")
+            store_key = f"{key}@{path}"
             if "max-age" in attrs:
                 try:
-                    if int(attrs["max-age"].split("=", 1)[1].strip()) <= 0:
-                        bucket.pop(key, None)
+                    if int(attrs["max-age"]) <= 0:
+                        bucket.pop(store_key, None)
                         continue
-                except (IndexError, ValueError):
+                except ValueError:
                     pass
-            bucket[key] = val
+            bucket[store_key] = {"name": key, "value": val, "path": path}
 
     def _cookie_header(self, url: str) -> str:
-        """Build Cookie header for the target URL bucket."""
+        """Build Cookie header for the target URL bucket, respecting path."""
+        req_path = urllib.parse.urlparse(url).path or "/"
         bucket = self._cookies[self._bucket_for_url(url)]
-        return "; ".join(f"{k}={v}" for k, v in bucket.items())
+        seen = set()
+        parts = []
+        for entry in bucket.values():
+            if isinstance(entry, dict):
+                name, val, cookie_path = entry["name"], entry["value"], entry.get("path", "/")
+            else:
+                name, val, cookie_path = entry, entry, "/"
+            if req_path.startswith(cookie_path) and name not in seen:
+                seen.add(name)
+                parts.append(f"{name}={val}")
+        return "; ".join(parts)
 
     def _login_api_headers(
         self, correlation_id: str, referer: str, content_type: str
@@ -227,13 +249,18 @@ class DecathlonClient:
     async def login(self) -> None:
         """Authenticate via the Decathlon web OAuth 2.0 + PKCE flow."""
         http = await self._get_http()
-        # Preserve Cloudflare cookies if present, clear stale auth cookies
+        # Preserve Cloudflare cookies and session_token (long-lived, set after successful login)
         prev_cf = {
             k: v
             for k, v in self._cookies["web"].items()
-            if k in ("cf_clearance", "__cf_bm", "_cfuvid")
+            if (v["name"] if isinstance(v, dict) else k) in ("cf_clearance", "__cf_bm", "_cfuvid")
         }
-        self._cookies = {"web": prev_cf, "net": {}}
+        prev_net = {
+            k: v
+            for k, v in self._cookies["net"].items()
+            if (v["name"] if isinstance(v, dict) else k) == "session_token"
+        }
+        self._cookies = {"web": prev_cf, "net": prev_net}
 
         callback_path = f"/{self.language}/account/dashboard"
         signin_url = (
@@ -264,14 +291,13 @@ class DecathlonClient:
 
         continue_url = self._build_continue_url(authorize_url)
 
-        # Step 2: Load api-eu authorize -> login.decathlon.net redirect
+        # Step 2: Load api-eu authorize -> login.decathlon.net redirect (no cookies, fresh session)
         async with http.get(
             authorize_url,
             allow_redirects=False,
             headers={
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                 "Referer": f"{BASE_URL}/",
-                "Cookie": self._cookie_header(authorize_url),
             },
         ) as resp:
             self._extract_cookies(authorize_url, resp)
@@ -287,33 +313,113 @@ class DecathlonClient:
         login_qs = urllib.parse.parse_qs(urllib.parse.urlparse(login_url).query)
         correlation_id = login_qs.get("correlation_id", [str(uuid.uuid4())])[0]
         client_id = login_qs.get("client_id", [OAUTH_CLIENT_ID])[0]
-        ui_locales = f"{self.language}_{COUNTRY_CODE}"
-        login_referer = (
-            f"{LOGIN_BASE_URL}/?client_id={urllib.parse.quote(client_id)}"
-            f"&ui_locales={urllib.parse.quote(ui_locales)}"
-        )
+        login_referer = f"{LOGIN_BASE_URL}/?client_id={urllib.parse.quote(client_id)}&ui_locales={self.language}_{COUNTRY_CODE}"
 
-        # Step 3: Load login page to initialize SESSION / sticky cookies
+        # Step 3: Load login page BEFORE SESSION cookie exists to get session_token
+        _LOGGER.debug("Step 3 cookie_header for login page: %s", self._cookie_header(login_url))
         async with http.get(
             login_url,
-            allow_redirects=True,
+            allow_redirects=False,
             headers={
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                 "Referer": f"{BASE_URL}/",
-                "Cookie": self._cookie_header(login_url),
             },
         ) as resp:
-            self._extract_cookies(str(resp.url), resp)
+            self._extract_cookies(login_url, resp)
             body = await resp.text()
-            self._check_cloudflare(resp, body, str(resp.url))
+            self._check_cloudflare(resp, body, login_url)
+            _LOGGER.debug("Step 3 net_cookies=%s", sorted(self._cookies["net"].keys()))
 
-        # Step 4: Email lookup
+        # Step 3b: Fetch UI client config (browser does this before lookup, may set required cookies)
+        ui_clients_url = (
+            f"{LOGIN_BASE_URL}/connect/v2/ui/clients"
+            f"?id={urllib.parse.quote(client_id)}&navigationCountry={COUNTRY_CODE}"
+        )
+        async with http.get(
+            ui_clients_url,
+            headers={
+                "Accept": "application/json, text/plain, */*",
+                "Referer": login_referer,
+                "x-api-key": LOGIN_API_KEY,
+                "x-architecture-routing": "proxy",
+                "x-correlation-id": correlation_id,
+                "Cookie": self._cookie_header(ui_clients_url),
+            },
+        ) as resp:
+            self._extract_cookies(ui_clients_url, resp)
+            _LOGGER.debug(
+                "Step 3b ui/clients HTTP %s net_cookies=%s",
+                resp.status,
+                sorted(self._cookies["net"].keys()),
+            )
+
+        # Step 4: POST to api-global continue -> redirects to login page and sets session_token
+        async with http.post(
+            continue_url,
+            data="",
+            allow_redirects=False,
+            headers={
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Origin": LOGIN_BASE_URL,
+                "Referer": f"{LOGIN_BASE_URL}/",
+                "Cookie": self._cookie_header(continue_url),
+            },
+        ) as resp:
+            self._extract_cookies(continue_url, resp)
+            location = resp.headers.get("Location", "")
+            _LOGGER.debug(
+                "Step 4 continue POST HTTP %s Location=%s net_cookies=%s",
+                resp.status,
+                location[:120] if location else "",
+                sorted(self._cookies["net"].keys()),
+            )
+            if location:
+                next_url = self._resolve_location(continue_url, location)
+                # Follow the redirect to pick up session_token
+                if urllib.parse.urlparse(next_url).hostname == "login.decathlon.net":
+                    async with http.get(
+                        next_url,
+                        allow_redirects=False,
+                        headers={
+                            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                            "Referer": f"{LOGIN_BASE_URL}/",
+                            "Cookie": self._cookie_header(next_url),
+                        },
+                    ) as resp2:
+                        self._extract_cookies(next_url, resp2)
+                        _LOGGER.debug(
+                            "Step 4b login redirect HTTP %s net_cookies=%s",
+                            resp2.status,
+                            sorted(self._cookies["net"].keys()),
+                        )
+                elif "/api/auth/callback/dkt-login" in next_url and "code=" in next_url:
+                    # Already authenticated (existing session), skip to callback
+                    _LOGGER.debug("Already authenticated, jumping to callback")
+                    if not self.has_web_session():
+                        async with http.get(
+                            next_url,
+                            allow_redirects=False,
+                            headers={
+                                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                                "Referer": f"{LOGIN_BASE_URL}/",
+                                "Cookie": self._cookie_header(next_url),
+                            },
+                        ) as resp2:
+                            self._extract_cookies(next_url, resp2)
+                    if self.has_web_session():
+                        _LOGGER.info("Decathlon login successful (existing session)")
+                        return
+
+        # Step 4: Email lookup (skip if server returns missing-cookies, try login directly)
         lookup_url = (
             f"{LOGIN_BASE_URL}/connect/lookup?client_id={urllib.parse.quote(client_id)}"
         )
         lookup_headers = {
             **self._login_api_headers(
-                correlation_id, login_referer, "application/json"
+                correlation_id,
+                f"{LOGIN_BASE_URL}/?client_id={urllib.parse.quote(client_id)}&ui_locales={self.language}_{COUNTRY_CODE}",
+                "application/json"
             ),
             "sec-fetch-dest": "empty",
             "sec-fetch-mode": "cors",
@@ -331,38 +437,36 @@ class DecathlonClient:
             self._extract_cookies(lookup_url, resp)
             body = await resp.text()
             self._check_cloudflare(resp, body, lookup_url)
-            if resp.status >= 400:
+            if resp.status == 403:
+                detail = _safe_error_detail(body, resp.headers.get("content-type", ""))
+                _LOGGER.debug("Lookup 403 (%s), response headers=%s", detail, dict(resp.headers))
+                _LOGGER.debug("Lookup returned 403 (%s), skipping to password login", detail)
+            elif resp.status >= 400:
                 detail = _safe_error_detail(body, resp.headers.get("content-type", ""))
                 raise DecathlonAuthError(
                     f"Email lookup failed (HTTP {resp.status}): {detail}"
                 )
-            try:
-                lookup_data = json.loads(body) if body.strip() else {}
-            except json.JSONDecodeError:
-                lookup_data = {}
-            if isinstance(lookup_data, dict):
-                _LOGGER.debug(
-                    "Email lookup completed (HTTP %s, force_password_reset=%s, login_verified=%s, has_challenge=%s, net cookies=%s)",
-                    resp.status,
-                    lookup_data.get("force_password_reset"),
-                    lookup_data.get("login_verified"),
-                    bool(lookup_data.get("captcha_otp_challenge")),
-                    sorted(self._cookies["net"].keys()),
-                )
-                if lookup_data.get("force_password_reset"):
-                    raise DecathlonPasswordResetError(
-                        "Decathlon requires a password reset for this account before logging in"
-                    )
-                if lookup_data.get("captcha_otp_challenge"):
-                    raise DecathlonChallengeError(
-                        "Decathlon requires an interactive captcha/OTP challenge"
-                    )
             else:
-                _LOGGER.debug(
-                    "Email lookup completed (HTTP %s, net cookies=%s)",
-                    resp.status,
-                    sorted(self._cookies["net"].keys()),
-                )
+                try:
+                    lookup_data = json.loads(body) if body.strip() else {}
+                except json.JSONDecodeError:
+                    lookup_data = {}
+                if isinstance(lookup_data, dict):
+                    _LOGGER.debug(
+                        "Email lookup completed (HTTP %s, force_password_reset=%s, login_verified=%s, has_challenge=%s)",
+                        resp.status,
+                        lookup_data.get("force_password_reset"),
+                        lookup_data.get("login_verified"),
+                        bool(lookup_data.get("captcha_otp_challenge")),
+                    )
+                    if lookup_data.get("force_password_reset"):
+                        raise DecathlonPasswordResetError(
+                            "Decathlon requires a password reset for this account before logging in"
+                        )
+                    if lookup_data.get("captcha_otp_challenge"):
+                        raise DecathlonChallengeError(
+                            "Decathlon requires an interactive captcha/OTP challenge"
+                        )
 
         # Step 5: Password login
         connect_login_url = (
@@ -579,8 +683,37 @@ class DecathlonClient:
             allow_relogin=allow_relogin,
         )
 
+    async def get_dashboard(self, allow_relogin: bool = True) -> dict:
+        """Fetch Decathlon dashboard (last purchase, order history)."""
+        url = f"{BASE_URL}/web-engage/ajax/dashboard"
+        return await self._fetch_json(
+            url,
+            extra_headers={
+                "Accept-Language": self.language,
+                "Content-Type": "application/json",
+                "dkt-ecom-country": COUNTRY_CODE,
+                "dkt-ecom-origin": "web-navigate-front",
+                "Referer": f"{BASE_URL}/{self.language}/account/dashboard",
+            },
+            allow_relogin=allow_relogin,
+        )
+
+    async def get_membership(self, allow_relogin: bool = True) -> dict:
+        """Fetch Decathlon membership data (loyalty points, profile)."""
+        url = "https://accounts.decathlon.com/myaccount_bff/membership/session/initialization"
+        return await self._fetch_json(
+            url,
+            extra_headers={
+                "Accept-Language": f"{self.language}-{COUNTRY_CODE}",
+                "Content-Type": "application/json",
+                "Origin": "https://membership.decathlon.com",
+                "Referer": "https://membership.decathlon.com/",
+            },
+            allow_relogin=False,
+        )
+
     async def get_data(self, previous: dict | None = None) -> dict:
-        """Fetch profile and wallet data."""
+        """Fetch profile, wallet and dashboard data."""
         if not self.has_web_session():
             await self.login()
 
@@ -590,5 +723,15 @@ class DecathlonClient:
 
         result["profile"] = await self.get_profile()
         result["wallet"] = await self.get_wallet()
+        try:
+            result["dashboard"] = await self.get_dashboard()
+        except DecathlonApiError as err:
+            _LOGGER.debug("Dashboard fetch failed (non-critical): %s", err)
+            result["dashboard"] = previous.get("dashboard", {}) if previous else {}
+        try:
+            result["membership"] = await self.get_membership()
+        except DecathlonApiError as err:
+            _LOGGER.debug("Membership fetch failed (non-critical): %s", err)
+            result["membership"] = previous.get("membership", {}) if previous else {}
 
         return result

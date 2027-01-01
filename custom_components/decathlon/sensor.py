@@ -77,10 +77,14 @@ async def async_setup_entry(
     async_add_entities(
         [
             DecathlonProfileSensor(coordinator),
+            DecathlonLoyaltyPointsSensor(coordinator),
             DecathlonVoucherCountSensor(coordinator),
             DecathlonVoucherBalanceSensor(coordinator),
+            DecathlonVouchersExpiringSoonSensor(coordinator),
             DecathlonLoyaltyVoucherCountSensor(coordinator),
             DecathlonLoyaltyVoucherBalanceSensor(coordinator),
+            DecathlonLastPurchaseSensor(coordinator),
+            DecathlonPurchaseCountSensor(coordinator),
         ]
     )
 
@@ -90,6 +94,8 @@ class DecathlonProfileSensor(DecathlonEntity, SensorEntity):
 
     _attr_translation_key = "profile"
     _attr_icon = "mdi:account-card"
+    _attr_state_class = None
+    _unrecorded_attributes = frozenset({"first_name", "last_name", "birth_date", "gender", "email", "member_id", "loyalty_card_id", "is_business"})
 
     def __init__(self, coordinator: DecathlonCoordinator) -> None:
         """Initialize the profile sensor."""
@@ -122,7 +128,7 @@ class DecathlonVoucherCountSensor(DecathlonEntity, SensorEntity):
 
     _attr_translation_key = "vouchers"
     _attr_icon = "mdi:ticket-percent"
-    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_state_class = None
 
     def __init__(self, coordinator: DecathlonCoordinator) -> None:
         """Initialize the voucher count sensor."""
@@ -150,6 +156,7 @@ class DecathlonVoucherBalanceSensor(DecathlonEntity, SensorEntity):
     _attr_icon = "mdi:ticket-percent-outline"
     _attr_native_unit_of_measurement = CURRENCY_EURO
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _unrecorded_attributes = frozenset({"cards"})
 
     def __init__(self, coordinator: DecathlonCoordinator) -> None:
         """Initialize the voucher balance sensor."""
@@ -181,7 +188,7 @@ class DecathlonLoyaltyVoucherCountSensor(DecathlonEntity, SensorEntity):
 
     _attr_translation_key = "loyalty_vouchers"
     _attr_icon = "mdi:star-circle-outline"
-    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_state_class = None
 
     def __init__(self, coordinator: DecathlonCoordinator) -> None:
         """Initialize the loyalty voucher count sensor."""
@@ -204,6 +211,7 @@ class DecathlonLoyaltyVoucherBalanceSensor(DecathlonEntity, SensorEntity):
     _attr_icon = "mdi:star-outline"
     _attr_native_unit_of_measurement = CURRENCY_EURO
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _unrecorded_attributes = frozenset({"cards"})
 
     def __init__(self, coordinator: DecathlonCoordinator) -> None:
         """Initialize the loyalty voucher balance sensor."""
@@ -231,3 +239,140 @@ class DecathlonLoyaltyVoucherBalanceSensor(DecathlonEntity, SensorEntity):
         return {
             "cards": [_serialize_card(c) for c in self._active_loyalty_cards()],
         }
+
+
+class DecathlonLoyaltyPointsSensor(DecathlonEntity, SensorEntity):
+    """Sensor for Decathlon loyalty points."""
+
+    _attr_translation_key = "loyalty_points"
+    _attr_icon = "mdi:star"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: DecathlonCoordinator) -> None:
+        """Initialize the loyalty points sensor."""
+        super().__init__(coordinator, "loyalty_points")
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the total loyalty points."""
+        membership = (self.coordinator.data or {}).get("membership", {})
+        return membership.get("data", {}).get("loyalty", {}).get("score", {}).get("totalPoints")
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Return loyalty points attributes."""
+        membership = (self.coordinator.data or {}).get("membership", {})
+        loyalty = membership.get("data", {}).get("loyalty", {})
+        score = loyalty.get("score", {})
+        return {
+            "is_authorized": loyalty.get("isAuthorized"),
+            "is_consent_opt_in": loyalty.get("isConsentOptIn"),
+            "points_to_expire": score.get("pointsToExpire", {}).get("amount"),
+            "points_to_expire_date": score.get("pointsToExpire", {}).get("date") or None,
+        }
+
+
+class DecathlonLastPurchaseSensor(DecathlonEntity, SensorEntity):
+    """Sensor for Decathlon last purchase."""
+
+    _attr_translation_key = "last_purchase"
+    _attr_icon = "mdi:receipt-text"
+    _attr_state_class = None
+    _unrecorded_attributes = frozenset({"items"})
+
+    def __init__(self, coordinator: DecathlonCoordinator) -> None:
+        """Initialize the last purchase sensor."""
+        super().__init__(coordinator, "last_purchase")
+
+    def _last_purchase(self) -> dict | None:
+        dashboard = (self.coordinator.data or {}).get("dashboard", {})
+        items = dashboard.get("lastPurchase", {}).get("items", [])
+        return items[0] if items else None
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the last purchase date."""
+        purchase = self._last_purchase()
+        if not purchase:
+            return None
+        date_str = purchase.get("creationDate", "")
+        try:
+            return datetime.fromisoformat(date_str.replace("+0100", "+01:00")).date().isoformat()
+        except (ValueError, TypeError):
+            return date_str[:10] if date_str else None
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Return last purchase attributes."""
+        purchase = self._last_purchase()
+        if not purchase:
+            return {}
+        amounts = purchase.get("amounts", {})
+        line_items = purchase.get("lineItems", [])
+        return {
+            "reference": purchase.get("reference"),
+            "total_price": amounts.get("totalPrice"),
+            "currency": purchase.get("currencyCode", "EUR"),
+            "status": purchase.get("computed", {}).get("status"),
+            "platform": purchase.get("computed", {}).get("platform"),
+            "items": [
+                {
+                    "name": li.get("product", {}).get("name"),
+                    "sku": li.get("product", {}).get("sku"),
+                    "price": li.get("price", {}).get("currentPrice"),
+                    "image": li.get("product", {}).get("media"),
+                }
+                for li in line_items
+            ],
+        }
+
+
+class DecathlonPurchaseCountSensor(DecathlonEntity, SensorEntity):
+    """Sensor for total Decathlon purchase count."""
+
+    _attr_translation_key = "purchase_count"
+    _attr_icon = "mdi:shopping"
+    _attr_state_class = SensorStateClass.TOTAL
+
+    def __init__(self, coordinator: DecathlonCoordinator) -> None:
+        """Initialize the purchase count sensor."""
+        super().__init__(coordinator, "purchase_count")
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the total number of purchases."""
+        dashboard = (self.coordinator.data or {}).get("dashboard", {})
+        return dashboard.get("lastPurchase", {}).get("hits")
+
+
+class DecathlonVouchersExpiringSoonSensor(DecathlonEntity, SensorEntity):
+    """Sensor for gift cards expiring within 30 days."""
+
+    _attr_translation_key = "vouchers_expiring_soon"
+    _attr_icon = "mdi:ticket-percent-outline"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _unrecorded_attributes = frozenset({"cards"})
+
+    def __init__(self, coordinator: DecathlonCoordinator) -> None:
+        """Initialize the expiring soon sensor."""
+        super().__init__(coordinator, "vouchers_expiring_soon")
+
+    def _expiring_cards(self) -> list[dict]:
+        """Return gift cards expiring within 30 days."""
+        return [
+            c for c in _wallet_cards(self.coordinator)
+            if _is_active_card(c) and (
+                c.get("expire_soon", False)
+                or (isinstance(_days_until(c.get("expirationDate")), int) and _days_until(c.get("expirationDate")) <= 30)
+            )
+        ]
+
+    @property
+    def native_value(self) -> int:
+        """Return the number of gift cards expiring soon."""
+        return len(self._expiring_cards())
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Return expiring cards details."""
+        return {"cards": [_serialize_card(c) for c in self._expiring_cards()]}
