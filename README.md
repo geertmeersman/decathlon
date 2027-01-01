@@ -100,7 +100,13 @@ Supports **nl**, **en**, and **fr** based on your Home Assistant language settin
 
 ## Installation
 
-### Using HACS (custom repository)
+### Using the [Home Assistant Marketplace](https://www.home-assistant.io/integrations/marketplace/) (recommended)
+
+**Click on this button:**
+
+[![Open your Home Assistant instance and open the repository inside the Home Assistant Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=geertmeersman&repository=decathlon&category=integration)
+
+**or follow these steps:**
 
 1. Open HACS → **Integrations** → menu (`⋮`) → **Custom repositories**.
 2. Add `https://github.com/geertmeersman/decathlon` with category **Integration**.
