@@ -190,22 +190,24 @@ class DecathlonCard extends HTMLElement {
 
   _entities(hass) {
     const deviceId = this._config?.device_id;
+    if (!deviceId) return {};
+    // Match via translation_key so entity ID language/naming doesn't matter
+    const keyMap = {
+      profile: 'profile',
+      loyalty_voucher_balance: 'loyaltyBalance',
+      voucher_balance: 'balance',
+      loyalty_vouchers: 'loyaltyCount',
+      vouchers: 'count',
+      last_purchase: 'lastPurchase',
+      purchase_count: 'purchaseCount',
+      loyalty_points: 'loyaltyPoints',
+      vouchers_expiring_soon: 'expiringSoon',
+    };
     const result = {};
-    for (const id of Object.keys(hass.states || {})) {
-      if (!id.startsWith('sensor.') || !id.includes('decathlon_')) continue;
-      // Filter by device_id if set
-      if (deviceId) {
-        const entityEntry = hass.entities?.[id];
-        if (entityEntry?.device_id !== deviceId) continue;
-      }
-      if (id.endsWith('_profile')) result.profile = id;
-      else if (id.endsWith('_loyalty_voucher_balance')) result.loyaltyBalance = id;
-      else if (id.endsWith('_voucher_balance')) result.balance = id;
-      else if (id.endsWith('_loyalty_vouchers')) result.loyaltyCount = id;
-      else if (id.endsWith('_vouchers')) result.count = id;
-      else if (id.endsWith('_last_purchase')) result.lastPurchase = id;
-      else if (id.endsWith('_purchase_count')) result.purchaseCount = id;
-      else if (id.endsWith('_loyalty_points')) result.loyaltyPoints = id;
+    for (const [entityId, entry] of Object.entries(hass.entities || {})) {
+      if (entry.device_id !== deviceId || !entityId.startsWith('sensor.')) continue;
+      const mapped = keyMap[entry.translation_key];
+      if (mapped) result[mapped] = entityId;
     }
     return result;
   }
