@@ -5,11 +5,15 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import requests
-import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_USERNAME
-from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
+import requests
+import voluptuous as vol
 
 from .const import (
     AUTH_SERVICE_DEFAULT_URL,
@@ -29,9 +33,9 @@ _LOGGER = logging.getLogger(__name__)
 
 _AUTH_SERVICE_SCHEMA = vol.Schema(
     {
-        vol.Required(CONF_AUTH_SERVICE_URL, default=AUTH_SERVICE_DEFAULT_URL): TextSelector(
-            TextSelectorConfig(type=TextSelectorType.URL)
-        ),
+        vol.Required(
+            CONF_AUTH_SERVICE_URL, default=AUTH_SERVICE_DEFAULT_URL
+        ): TextSelector(TextSelectorConfig(type=TextSelectorType.URL)),
         vol.Required(CONF_API_KEY): TextSelector(
             TextSelectorConfig(type=TextSelectorType.PASSWORD)
         ),
@@ -41,7 +45,9 @@ _AUTH_SERVICE_SCHEMA = vol.Schema(
         vol.Required("password"): TextSelector(
             TextSelectorConfig(type=TextSelectorType.PASSWORD)
         ),
-        vol.Required(CONF_LANGUAGE, default=DEFAULT_LANGUAGE): vol.In(SUPPORTED_LANGUAGES),
+        vol.Required(CONF_LANGUAGE, default=DEFAULT_LANGUAGE): vol.In(
+            SUPPORTED_LANGUAGES
+        ),
     }
 )
 
@@ -54,7 +60,9 @@ _OTP_SCHEMA = vol.Schema(
 )
 
 
-def _auth_service_start(base_url: str, api_key: str, email: str, language: str, password: str = "") -> str:
+def _auth_service_start(
+    base_url: str, api_key: str, email: str, language: str, password: str = ""
+) -> str:
     """Start Decathlon login via auth-service, return session_id."""
     url = f"{base_url.rstrip('/')}{AUTH_SERVICE_LOGIN_PATH}"
     _LOGGER.debug("[decathlon|auth_service] POST %s (email=%s)", url, email)
@@ -75,7 +83,9 @@ def _auth_service_start(base_url: str, api_key: str, email: str, language: str, 
     return data["session_id"]
 
 
-def _auth_service_otp(base_url: str, api_key: str, session_id: str, otp_code: str) -> dict:
+def _auth_service_otp(
+    base_url: str, api_key: str, session_id: str, otp_code: str
+) -> dict:
     """Submit OTP to auth-service, return cookies dict."""
     url = f"{base_url.rstrip('/')}{AUTH_SERVICE_OTP_PATH}"
     _LOGGER.debug("[decathlon|auth_service] OTP POST %s", url)
@@ -148,8 +158,11 @@ class DecathlonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             try:
                 self._session_id = await self.hass.async_add_executor_job(
                     _auth_service_start,
-                    self._auth_service_url, self._api_key,
-                    self._email, self._language, self._password,
+                    self._auth_service_url,
+                    self._api_key,
+                    self._email,
+                    self._language,
+                    self._password,
                 )
                 return await self.async_step_otp()
             except Exception as err:  # noqa: BLE001
@@ -169,8 +182,10 @@ class DecathlonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             try:
                 data = await self.hass.async_add_executor_job(
                     _auth_service_otp,
-                    self._auth_service_url, self._api_key,
-                    self._session_id, user_input["otp_code"],
+                    self._auth_service_url,
+                    self._api_key,
+                    self._session_id,
+                    user_input["otp_code"],
                 )
                 cookies = _cookies_from_auth_service(data)
                 unique_id = self._email.lower()
@@ -214,16 +229,24 @@ class DecathlonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            self._auth_service_url = user_input.get(CONF_AUTH_SERVICE_URL, auth_service.get(CONF_AUTH_SERVICE_URL, AUTH_SERVICE_DEFAULT_URL)).strip()
-            self._api_key = user_input.get(CONF_API_KEY, auth_service.get(CONF_API_KEY, "")).strip()
+            self._auth_service_url = user_input.get(
+                CONF_AUTH_SERVICE_URL,
+                auth_service.get(CONF_AUTH_SERVICE_URL, AUTH_SERVICE_DEFAULT_URL),
+            ).strip()
+            self._api_key = user_input.get(
+                CONF_API_KEY, auth_service.get(CONF_API_KEY, "")
+            ).strip()
             self._email = entry.data[CONF_USERNAME]
             self._language = entry.data.get(CONF_LANGUAGE, DEFAULT_LANGUAGE)
             self._password = auth_service.get("password", "")
             try:
                 self._session_id = await self.hass.async_add_executor_job(
                     _auth_service_start,
-                    self._auth_service_url, self._api_key,
-                    self._email, self._language, self._password,
+                    self._auth_service_url,
+                    self._api_key,
+                    self._email,
+                    self._language,
+                    self._password,
                 )
                 return await self.async_step_reauth_otp()
             except Exception as err:  # noqa: BLE001
@@ -232,10 +255,19 @@ class DecathlonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=vol.Schema({
-                vol.Required(CONF_AUTH_SERVICE_URL, default=auth_service.get(CONF_AUTH_SERVICE_URL, AUTH_SERVICE_DEFAULT_URL)): str,
-                vol.Required(CONF_API_KEY, default=auth_service.get(CONF_API_KEY, "")): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
-            }),
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_AUTH_SERVICE_URL,
+                        default=auth_service.get(
+                            CONF_AUTH_SERVICE_URL, AUTH_SERVICE_DEFAULT_URL
+                        ),
+                    ): str,
+                    vol.Required(
+                        CONF_API_KEY, default=auth_service.get(CONF_API_KEY, "")
+                    ): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+                }
+            ),
             description_placeholders={"username": entry.data[CONF_USERNAME]},
             errors=errors,
         )
@@ -248,8 +280,10 @@ class DecathlonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             try:
                 data = await self.hass.async_add_executor_job(
                     _auth_service_otp,
-                    self._auth_service_url, self._api_key,
-                    self._session_id, user_input["otp_code"],
+                    self._auth_service_url,
+                    self._api_key,
+                    self._session_id,
+                    user_input["otp_code"],
                 )
                 cookies = _cookies_from_auth_service(data)
                 self.hass.config_entries.async_update_entry(
@@ -258,7 +292,7 @@ class DecathlonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         **entry.data,
                         CONF_COOKIES: cookies,
                         CONF_AUTH_SERVICE: {
-                            **auth_service,
+                            **entry.data.get(CONF_AUTH_SERVICE, {}),
                             CONF_AUTH_SERVICE_URL: self._auth_service_url,
                             CONF_API_KEY: self._api_key,
                         },
