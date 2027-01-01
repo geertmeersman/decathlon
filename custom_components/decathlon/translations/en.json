@@ -5,28 +5,49 @@
       "reauth_successful": "Re-authentication was successful."
     },
     "error": {
-      "cannot_connect": "Cannot connect to the Decathlon API.",
-      "challenge_required": "Decathlon requires an interactive captcha or OTP verification. Sign in via your browser first.",
-      "cloudflare_blocked": "The request was blocked by Cloudflare.",
-      "invalid_auth": "Invalid credentials.",
-      "password_reset_required": "Decathlon requires a password reset for this account first. Reset your password on decathlon.be and try again."
+      "cannot_connect": "Cannot connect to the auth-service.",
+      "invalid_auth": "Invalid OTP code or session expired."
     },
     "step": {
-      "reauth_confirm": {
-        "data": {
-          "password": "Password"
-        },
-        "description": "Your session for {username} has expired. Please enter your password again.",
-        "title": "Decathlon re-authentication"
-      },
       "user": {
+        "title": "Decathlon",
+        "description": "Choose a login method.",
+        "menu_options": {
+          "auth_service": "Sign in via auth-service (recommended)"
+        }
+      },
+      "auth_service": {
+        "title": "Decathlon via auth-service",
+        "description": "Sign in via the auth-service container. You will receive an OTP code by email.",
         "data": {
-          "language": "Language",
+          "auth_service_url": "Auth-service URL",
+          "api_key": "API key",
+          "username": "Email address",
           "password": "Password",
-          "username": "Email address"
-        },
-        "description": "Sign in with your Decathlon account (decathlon.be).",
-        "title": "Decathlon"
+          "language": "Language"
+        }
+      },
+      "otp": {
+        "title": "OTP verification",
+        "description": "Enter the 6-digit code you received by email at {email}.",
+        "data": {
+          "otp_code": "OTP code"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Decathlon re-authentication",
+        "description": "Your session for {username} has expired. Reconnect via the auth-service.",
+        "data": {
+          "auth_service_url": "Auth-service URL",
+          "api_key": "API key"
+        }
+      },
+      "reauth_otp": {
+        "title": "OTP verification",
+        "description": "Enter the 6-digit code you received by email at {email}.",
+        "data": {
+          "otp_code": "OTP code"
+        }
       }
     }
   },
@@ -37,14 +58,26 @@
       }
     },
     "sensor": {
+      "last_purchase": {
+        "name": "Last purchase"
+      },
+      "loyalty_points": {
+        "name": "Loyalty points"
+      },
       "loyalty_voucher_balance": {
         "name": "Loyalty voucher balance"
       },
       "loyalty_vouchers": {
         "name": "Loyalty vouchers"
       },
+      "purchase_count": {
+        "name": "Purchase count"
+      },
       "profile": {
         "name": "Profile"
+      },
+      "vouchers_expiring_soon": {
+        "name": "Gift cards expiring soon"
       },
       "voucher_balance": {
         "name": "Voucher balance"

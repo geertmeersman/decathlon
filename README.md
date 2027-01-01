@@ -5,7 +5,7 @@
 
 # Decathlon for Home Assistant
 
-A Home Assistant integration to monitor your **Decathlon** loyalty account, vouchers, and gift cards.
+A Home Assistant integration to monitor your **Decathlon** loyalty account, vouchers, gift cards and purchase history.
 
 ---
 
@@ -23,22 +23,60 @@ A Home Assistant integration to monitor your **Decathlon** loyalty account, vouc
 ## Features
 
 - 👤 Profile info (name, loyalty card number, birth date, gender, email)
-- 🎟️ Voucher / gift card count & total remaining balance
-- ⭐ Loyalty voucher count & total remaining balance (`isFromLoyalty`)
-- 📅 Expiration dates, days remaining & expiring-soon indicators
-- 🃏 Built-in Lovelace card (`custom:decathlon-card`, auto-registered, `nl`/`en`/`fr`)
-- 🔄 Automatic session persistence and re-login fallback
-- 🔐 Re-authentication flow when credentials or session require attention
+- 🎟️ Gift card count, total balance & expiring-soon indicator
+- ⭐ Loyalty voucher count & balance, loyalty points
+- 🛒 Last purchase details (date, amount, product images with SKU links)
+- 📊 Total purchase count
+- 🃏 Built-in Lovelace card (`custom:decathlon-card`) with visual editor, `nl`/`en`/`fr` translations
+- 🔄 Automatic session persistence
+- 🔐 Re-authentication flow via auth-service
+
+## Prerequisites: auth-service
+
+This integration uses **[auth-service](https://github.com/geertmeersman/auth-service)** — a self-hosted container that performs the Decathlon login via a headless Chromium browser (Playwright). This is required because Decathlon's login flow requires JavaScript execution and OTP verification that cannot be replicated with plain HTTP requests.
+
+### Setting up auth-service
+
+1. Deploy the [auth-service](https://github.com/geertmeersman/auth-service) container (Docker):
+
+```yaml
+services:
+  auth-service:
+    image: ghcr.io/geertmeersman/auth-service:latest
+    ports:
+      - "8099:8080"
+    environment:
+      - API_KEY=your-secret-api-key
+```
+
+2. Verify it's running:
+
+```bash
+curl http://your-ha-host:8099/health
+```
+
+### Login flow
+
+When adding the integration, the config flow will:
+
+1. Send your credentials to the auth-service → Decathlon sends an **OTP code to your email**
+2. You enter the OTP code in the next step
+3. The auth-service returns session cookies which are stored in the config entry
+4. On session expiry, re-authentication triggers the same flow again
 
 ## Sensors
 
-| Sensor | Description | Attributes |
-|--------|-------------|------------|
-| `profile` | Loyalty card ID | `first_name`, `last_name`, `birth_date`, `gender`, `email`, `member_id`, `is_business` |
-| `vouchers` | Active voucher / gift card count | `expired_count` |
-| `voucher_balance` | Total active balance (€) | `cards` (list with `id`, `display_token`, `remaining_amount`, `base_amount`, `currency`, `expiration_date`, `days_until_expiration`, `is_from_loyalty`, `expire_soon`, `expired`, `barcode`, `image`), `means_of_payment_count` |
-| `loyalty_vouchers` | Active loyalty voucher count | — |
-| `loyalty_voucher_balance` | Total active loyalty voucher balance (€) | `cards` (filtered to `is_from_loyalty`) |
+| Sensor | Description | Recorded |
+|--------|-------------|----------|
+| `profile` | Loyalty card ID + profile attributes | ✗ |
+| `vouchers` | Active gift card count | ✗ |
+| `voucher_balance` | Total active gift card balance (€) | ✓ |
+| `vouchers_expiring_soon` | Gift cards expiring within 30 days | ✓ |
+| `loyalty_vouchers` | Active loyalty voucher count | ✗ |
+| `loyalty_voucher_balance` | Total active loyalty voucher balance (€) | ✓ |
+| `loyalty_points` | Total loyalty points | ✓ |
+| `last_purchase` | Date of last purchase + product list | ✗ |
+| `purchase_count` | Total number of purchases | ✓ |
 
 ## Lovelace Card
 
@@ -46,7 +84,17 @@ The integration includes a built-in Lovelace card (`custom:decathlon-card`) that
 
 ```yaml
 type: custom:decathlon-card
+device_id: <your-decathlon-device-id>
+sections:
+  loyalty_card: true
+  last_purchase: true
+  gift_cards: true
+  loyalty_vouchers: true
 ```
+
+The card includes a **visual editor** — click the pencil icon to configure:
+- **Device**: select your Decathlon account via the HA device picker
+- **Sections**: toggle loyalty card barcode, last purchase, gift cards and loyalty vouchers
 
 Supports **nl**, **en**, and **fr** based on your Home Assistant language setting.
 
@@ -64,38 +112,6 @@ Supports **nl**, **en**, and **fr** based on your Home Assistant language settin
 1. Copy `custom_components/decathlon` to `config/custom_components/decathlon`.
 2. Restart Home Assistant.
 3. Add **Decathlon** under **Settings → Devices & Services → Integrations**.
-
-## Authentication
-
-The integration currently targets **Decathlon Belgium (`www.decathlon.be`)** using the web OAuth 2.0 + PKCE login flow:
-
-```
-www.decathlon.be/api/auth/signin/dkt-login
-        │
-        ▼
-api-eu.decathlon.net/connect/oauth/authorize
-        │
-        ▼
-login.decathlon.net (/connect/lookup → /connect/login → /connect/redirect)
-        │
-        ▼
-api-global.decathlon.net/connect/oauth/authorize?...&continue
-        │
-        ▼
-www.decathlon.be/api/auth/callback/dkt-login → post-login
-        │
-        ▼
-/api/profile/me & /web-engage/ajax/wallet
-```
-
-> **Note about Cloudflare:** `www.decathlon.be` sits behind Cloudflare bot protection (`cf_clearance`, `__cf_bm`). Depending on your IP and TLS fingerprint, direct `aiohttp` requests may be challenged by Cloudflare. See [docs/troubleshooting.md](docs/troubleshooting.md) for details.
-
-## Brand Assets
-
-Add your own brand images (not bundled in the initial scaffold):
-- `custom_components/decathlon/brand/icon.png`
-- `custom_components/decathlon/brand/logo.png`
-- `custom_components/decathlon/frontend/decathlon-icon.png` (optional, used by the Lovelace card)
 
 ## Troubleshooting
 

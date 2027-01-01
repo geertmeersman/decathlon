@@ -29,4 +29,13 @@ CARD_REGISTERED = "card_registered"
 
 # Config keys
 CONF_LANGUAGE = "language"
+CONF_SESSION_TOKEN = "session_token"
 CONF_COOKIES = "cookies"
+CONF_AUTH_SERVICE = "auth_service"
+
+# Auth-service
+AUTH_SERVICE_DEFAULT_URL = "http://10.0.0.2:8099"
+AUTH_SERVICE_LOGIN_PATH = "/decathlon/login"
+AUTH_SERVICE_OTP_PATH = "/decathlon/otp"
+CONF_AUTH_SERVICE_URL = "auth_service_url"
+CONF_API_KEY = "api_key"
